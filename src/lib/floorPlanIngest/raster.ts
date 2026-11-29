@@ -76,40 +76,139 @@ export function cloneMask(mask: BinaryMask): BinaryMask {
   return { width: mask.width, height: mask.height, data: mask.data.slice() };
 }
 
-function morphOp(
-  mask: BinaryMask,
-  size: number,
-  combine: (vals: number[]) => number,
-): BinaryMask {
-  const r = (size - 1) >> 1;
-  const { width: w, height: h } = mask;
-  const out = new Uint8Array(mask.data.length);
+/** Chessboard (L∞) distance from each ON pixel to the nearest OFF pixel (OFF → 0). */
+export function distanceTransform(mask: BinaryMask): Float32Array {
+  const { width: w, height: h, data } = mask;
+  const n = w * h;
+  const INF = w + h + 2;
+  const d = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    d[i] = data[i]! ? INF : 0;
+  }
+
+  const neighborDist = (x: number, y: number): number => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+    return d[idx(w, x, y)]!;
+  };
+
+  const relax = (i: number, x: number, y: number, cost: number) => {
+    const nd = neighborDist(x, y);
+    if (nd + cost < d[i]!) d[i] = nd + cost;
+  };
+
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) {
-      const vals: number[] = [];
-      for (let dy = -r; dy <= r; dy += 1) {
-        for (let dx = -r; dx <= r; dx += 1) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
-            vals.push(mask.data[idx(w, nx, ny)]!);
-          } else {
-            vals.push(0);
-          }
-        }
-      }
-      out[idx(w, x, y)] = combine(vals);
+      const i = idx(w, x, y);
+      relax(i, x - 1, y, 1);
+      relax(i, x, y - 1, 1);
+      relax(i, x - 1, y - 1, 1);
+      relax(i, x + 1, y - 1, 1);
+    }
+  }
+  for (let y = h - 1; y >= 0; y -= 1) {
+    for (let x = w - 1; x >= 0; x -= 1) {
+      const i = idx(w, x, y);
+      relax(i, x + 1, y, 1);
+      relax(i, x, y + 1, 1);
+      relax(i, x + 1, y + 1, 1);
+      relax(i, x - 1, y + 1, 1);
+    }
+  }
+  return d;
+}
+
+/** Per-pixel stroke half-width estimate: 2 × distance to background (ON pixels only meaningful). */
+export function localThicknessMap(mask: BinaryMask): Float32Array {
+  const dist = distanceTransform(mask);
+  const out = new Float32Array(mask.data.length);
+  for (let i = 0; i < mask.data.length; i += 1) {
+    out[i] = mask.data[i]! ? 2 * dist[i]! : 0;
+  }
+  return out;
+}
+
+function dilateHoriz(mask: BinaryMask, size: number): BinaryMask {
+  const r = (size - 1) >> 1;
+  const { width: w, height: h, data } = mask;
+  const out = new Uint8Array(data.length);
+  const rowBuf = new Uint8Array(w);
+
+  for (let y = 0; y < h; y += 1) {
+    const rowOff = y * w;
+    let sum = 0;
+    for (let x = 0; x < w; x += 1) {
+      const add = x + r < w ? data[rowOff + x + r]! : 0;
+      if (x - r - 1 >= 0) sum -= data[rowOff + x - r - 1]!;
+      sum += add;
+      rowBuf[x] = sum > 0 ? 1 : 0;
+    }
+    for (let x = 0; x < w; x += 1) out[rowOff + x] = rowBuf[x]!;
+  }
+  return { width: w, height: h, data: out };
+}
+
+function erodeHoriz(mask: BinaryMask, size: number): BinaryMask {
+  const r = (size - 1) >> 1;
+  const { width: w, height: h, data } = mask;
+  const out = new Uint8Array(data.length);
+  const rowBuf = new Uint8Array(w);
+  const winW = 2 * r + 1;
+
+  for (let y = 0; y < h; y += 1) {
+    const rowOff = y * w;
+    let sum = 0;
+    for (let x = 0; x < w; x += 1) {
+      const add = x + r < w ? data[rowOff + x + r]! : 0;
+      if (x - r - 1 >= 0) sum -= data[rowOff + x - r - 1]!;
+      sum += add;
+      rowBuf[x] = sum >= winW ? 1 : 0;
+    }
+    for (let x = 0; x < w; x += 1) out[rowOff + x] = rowBuf[x]!;
+  }
+  return { width: w, height: h, data: out };
+}
+
+function dilateVert(mask: BinaryMask, size: number): BinaryMask {
+  const r = (size - 1) >> 1;
+  const { width: w, height: h, data } = mask;
+  const out = new Uint8Array(data.length);
+
+  for (let x = 0; x < w; x += 1) {
+    let sum = 0;
+    for (let y = 0; y < h; y += 1) {
+      const add = y + r < h ? data[idx(w, x, y + r)]! : 0;
+      if (y - r - 1 >= 0) sum -= data[idx(w, x, y - r - 1)]!;
+      sum += add;
+      out[idx(w, x, y)] = sum > 0 ? 1 : 0;
+    }
+  }
+  return { width: w, height: h, data: out };
+}
+
+function erodeVert(mask: BinaryMask, size: number): BinaryMask {
+  const r = (size - 1) >> 1;
+  const { width: w, height: h, data } = mask;
+  const out = new Uint8Array(data.length);
+  const winH = 2 * r + 1;
+
+  for (let x = 0; x < w; x += 1) {
+    let sum = 0;
+    for (let y = 0; y < h; y += 1) {
+      const add = y + r < h ? data[idx(w, x, y + r)]! : 0;
+      if (y - r - 1 >= 0) sum -= data[idx(w, x, y - r - 1)]!;
+      sum += add;
+      out[idx(w, x, y)] = sum >= winH ? 1 : 0;
     }
   }
   return { width: w, height: h, data: out };
 }
 
 export function dilate(mask: BinaryMask, size = 3): BinaryMask {
-  return morphOp(mask, size, (vals) => (vals.some((v) => v) ? 1 : 0));
+  return dilateVert(dilateHoriz(mask, size), size);
 }
 
 export function erode(mask: BinaryMask, size = 3): BinaryMask {
-  return morphOp(mask, size, (vals) => (vals.every((v) => v) ? 1 : 0));
+  return erodeVert(erodeHoriz(mask, size), size);
 }
 
 export function open(mask: BinaryMask, size = 3): BinaryMask {

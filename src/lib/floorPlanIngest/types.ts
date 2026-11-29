@@ -21,6 +21,18 @@ export interface PixelSegment {
   confidence?: number;
 }
 
+/** Pre-detected hollow-rectangle window span (wall-face lines + paper inside). */
+export interface HollowWindowSpan {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** Wall thickness of the surrounding solid wall. */
+  thickness: number;
+}
+
+export type GapEvidence = 'arc' | 'inBand' | 'none';
+
 export interface PixelGap {
   id: string;
   x0: number;
@@ -28,8 +40,23 @@ export interface PixelGap {
   x1: number;
   y1: number;
   kindHint?: 'door' | 'window' | 'opening' | 'unknown';
+  /** What ink evidence drove classification (arc-confirmed doors used for scale). */
+  evidence?: GapEvidence;
+  /** @deprecated Prefer hingeEnd + swingSide; kept for conversion. */
   hinge?: 'left' | 'right';
+  /** Hinge at gap start (a) or end (b) along a→b. */
+  hingeEnd?: 'a' | 'b';
+  /** Door swing relative to directed gap a→b (left / right half-plane). */
+  swingSide?: 'left' | 'right';
+  /** Large open-plan void — not bridgeable. */
+  openPlan?: boolean;
+  /** Gap between a wall end and a facing perpendicular wall. */
+  corner?: boolean;
   confidence?: number;
+  /** Wall segment on the low side of the gap (for precise bridging). */
+  segA?: PixelSegment;
+  /** Wall segment on the high side of the gap. */
+  segB?: PixelSegment;
 }
 
 export interface PixelGraph {
@@ -37,6 +64,12 @@ export interface PixelGraph {
   gaps: PixelGap[];
   /** Axis-aligned lines used (x=const or y=const). */
   mode: 'solid' | 'hollow';
+}
+
+export interface PixelRoom {
+  id: string;
+  polygon: { x: number; y: number }[];
+  uncertain?: boolean;
 }
 
 export interface ScaleEstimate {
@@ -53,35 +86,17 @@ export interface ScaleConsensus {
   provisional: boolean;
 }
 
-export interface IngestVisionFace {
-  id: string;
-  label?: string;
-  tag?: string;
-  interior?: boolean;
-  widthIn?: number;
-  depthIn?: number;
-  areaSqFt?: number;
-}
-
-export interface IngestVisionGap {
-  id: string;
-  kind: 'door' | 'window' | 'opening' | 'none';
-}
-
-export interface IngestVisionResult {
-  faces: IngestVisionFace[];
-  gaps: IngestVisionGap[];
-  dimensions: { text: string; inches?: number }[];
-  units?: 'imperial' | 'metric';
-}
-
 export interface IngestReport {
   mode: 'solid' | 'hollow';
   wallCount: number;
   openingCount: number;
   faceCount: number;
+  roomCount: number;
+  doorCount: number;
+  windowCount: number;
   uncertainWallIds: string[];
   uncertainOpeningIds: string[];
+  uncertainRoomIds: string[];
   scale: ScaleConsensus;
   warnings: string[];
 }
@@ -96,6 +111,4 @@ export interface FloorPlanIngestResult {
     inchesPerPixel: number;
   };
   report: IngestReport;
-  /** Numbered faces/gaps for vision (optional). */
-  marks?: { faces: { id: string; cx: number; cy: number }[]; gaps: { id: string; cx: number; cy: number }[] };
 }

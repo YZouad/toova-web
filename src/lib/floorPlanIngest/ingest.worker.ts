@@ -1,18 +1,17 @@
 /**
  * Web Worker entry for floor-plan ingest.
- * Message in: { id, rgba: ArrayBuffer|Uint8ClampedArray, width, height, vision? }
+ * Message in: { id, rgba: ArrayBuffer|Uint8ClampedArray, width, height, inchesPerPixel? }
  * Message out: { id, ok: true, result } | { id, ok: false, error }
  */
 
 import { ingestFloorPlanFromRgba } from './ingest';
-import type { FloorPlanIngestResult, IngestVisionResult } from './types';
+import type { FloorPlanIngestResult } from './types';
 
 export interface IngestWorkerRequest {
   id: string;
   rgba: ArrayBuffer | Uint8Array | Uint8ClampedArray;
   width: number;
   height: number;
-  vision?: IngestVisionResult;
   inchesPerPixel?: number;
 }
 
@@ -30,7 +29,6 @@ self.onmessage = (event: MessageEvent<IngestWorkerRequest>) => {
           ? msg.rgba
           : new Uint8ClampedArray(msg.rgba.buffer, msg.rgba.byteOffset, msg.rgba.byteLength);
     const result = ingestFloorPlanFromRgba(bytes, msg.width, msg.height, {
-      vision: msg.vision,
       inchesPerPixel: msg.inchesPerPixel,
     });
     const response: IngestWorkerResponse = { id: msg.id, ok: true, result };

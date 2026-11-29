@@ -20,7 +20,9 @@
     "test:e2e": "playwright test",
     "test:e2e:update": "playwright test --update-snapshots",
     "backfill:catalog-thumbnails": "node scripts/backfill-catalog-thumbnails.mjs",
-    "generate:unfurls": "node scripts/generate-static-unfurls.mjs"
+    "generate:unfurls": "node scripts/generate-static-unfurls.mjs",
+    "eval:floorplan": "tsx scripts/floorplan-ingest-eval-run.ts",
+    "eval:floorplan:walls": "tsx scripts/floorplan-ingest-eval-run.ts --stage=walls"
   },
   "dependencies": {
     "@imgly/background-removal": "^1.7.0",
@@ -45,6 +47,9 @@
     "@types/three": "^0.169.0",
     "@vitejs/plugin-react": "^4.3.3",
     "jose": "^5.9.6",
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.6.3",
     "vite": "^6.4.3",
     "vitest": "^3.2.7"

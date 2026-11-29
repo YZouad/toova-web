@@ -3,11 +3,9 @@ export type {
   FloorPlanIngestResult,
   GrayImage,
   IngestReport,
-  IngestVisionFace,
-  IngestVisionGap,
-  IngestVisionResult,
   PixelGap,
   PixelGraph,
+  PixelRoom,
   PixelSegment,
   ScaleConsensus,
   ScaleEstimate,
@@ -27,19 +25,16 @@ export {
   thresholdGray,
 } from './raster';
 
+export { MIN_SHORT_SIDE_PX, upscaleRgbaNearest } from './decode';
 export { estimateStrokeThickness, extractWallMask } from './wallMask';
 export { vectorizeWalls } from './vectorize';
 export { buildWallGraph } from './wallGraph';
 export { classifyGaps } from './openings';
-export {
-  consensusScale,
-  estimateScaleFromArea,
-  estimateScaleFromLength,
-  parseAreaToSqIn,
-  parseLengthToInches,
-  parseRoomDimensions,
-} from './scale';
-export { assignFaceMarks, buildMarkList, type FaceMark } from './marks';
+export { crossCheckRooms, extractRooms } from './rooms';
+export { consensusScale, estimateScaleFromLength } from './scale';
 export { pixelGraphToFloorPlan } from './toFloorPlan';
-export { ingestFloorPlanFromGray, ingestFloorPlanFromRgba } from './ingest';
-export { drawNumberedMarks, renderMarkedOverlayDataUrl } from './renderMarks';
+export {
+  ingestFloorPlanFromGray,
+  ingestFloorPlanFromRgba,
+  prepareIngestRgba,
+} from './ingest';
