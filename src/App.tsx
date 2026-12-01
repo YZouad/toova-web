@@ -327,6 +327,13 @@ function AppContent() {
     });
   }, [screen, workspace]);
 
+  useEffect(() => {
+    document.body.dataset.generationQueueAnchor = screen === 'designer' ? 'left' : 'right';
+    return () => {
+      document.body.dataset.generationQueueAnchor = 'right';
+    };
+  }, [screen]);
+
   // Back-forward cache keeps the designer alive. Drop the return marker so a
   // later refresh of the homepage does not reopen the room.
   useEffect(() => {
