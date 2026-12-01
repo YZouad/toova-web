@@ -340,6 +340,24 @@ export async function cancelQueuedGeneration(jobId: string): Promise<void> {
   userCancelled.delete(jobId);
 }
 
+export type GenerationSourceRef = Pick<GenerationQueueItem, 'sourceFile' | 'sourcePath' | 'label'>;
+
+/** Original or uploaded source JPEG for re-running photo prep / Trellis. */
+export async function resolveGenerationSourceImage(
+  input: GenerationSourceRef,
+): Promise<File | null> {
+  if (input.sourceFile) return input.sourceFile;
+  if (!input.sourcePath) return null;
+  const signed = await signModelObjectPath(input.sourcePath);
+  if (!signed) return null;
+  const res = await fetch(signed);
+  if (!res.ok) return null;
+  const blob = await res.blob();
+  const base = input.label?.split(/[/\\]/).pop() ?? 'toova-regen-source.jpg';
+  const name = /\.(jpe?g|png|webp)$/i.test(base) ? base : 'toova-regen-source.jpg';
+  return new File([blob], name, { type: blob.type || 'image/jpeg' });
+}
+
 /** Change FIFO order among jobs still waiting (status `queued` only). */
 export function moveQueuedGeneration(jobId: string, direction: 'up' | 'down'): boolean {
   const idx = items.findIndex((item) => item.jobId === jobId);

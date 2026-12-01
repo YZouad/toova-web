@@ -12,7 +12,11 @@ import {
 } from '../lib/glbImportPipeline';
 import { TRELLIS_GENERATE_URL, TRELLIS_STARTING_STATUS, trellisUsesRemoteUrl } from '../lib/trellisApi';
 import { validateCatalogText } from '../lib/bannedWords';
-import { detachGenerationWaiter } from '../lib/generationQueue';
+import {
+  detachGenerationWaiter,
+  resolveGenerationSourceImage,
+  type GenerationSourceRef,
+} from '../lib/generationQueue';
 import { runPhotoGenerate } from './designer/importLogic';
 import {
   CATALOG_CATEGORY_DEFS,
@@ -69,6 +73,8 @@ interface ImportModelModalProps {
   originRoomId?: string | null;
   canPlaceInRoom?: boolean;
   onPlaceInRoom?: () => void | Promise<void>;
+  /** When saving a ready queue job, used to reload the source photo for Generate again. */
+  regenerateQueueSource?: GenerationSourceRef | null;
   isAdmin?: boolean;
   onClose: () => void;
   onAdded: () => void | Promise<void>;
@@ -86,6 +92,7 @@ export function ImportModelModal({
   originRoomId = null,
   canPlaceInRoom = false,
   onPlaceInRoom,
+  regenerateQueueSource = null,
   isAdmin = false,
   onClose,
   onAdded,
@@ -137,10 +144,23 @@ export function ImportModelModal({
   const [shopUrl, setShopUrl] = useState('');
   const [shopPriceDollars, setShopPriceDollars] = useState('');
 
-  const busy = submitting || generating || decimating || creatingPoster;
+  const [placingInRoom, setPlacingInRoom] = useState(false);
+  const [photoRegenSeed, setPhotoRegenSeed] = useState<File | null>(null);
+  const [photoPrepKey, setPhotoPrepKey] = useState(0);
+  const [regenSourceLoading, setRegenSourceLoading] = useState(false);
+
+  const busy = submitting || generating || decimating || creatingPoster || regenSourceLoading;
   const previewFile = decimatedFile ?? file;
   const glbPreviewUrl = useGlbPreviewUrl(open && tab === 'upload' ? previewFile : null);
-  const [placingInRoom, setPlacingInRoom] = useState(false);
+
+  const isGeneratedGlb = (file?.name?.toLowerCase() ?? '') === 'generated.glb';
+  const canRegeneratePhoto =
+    isGeneratedGlb &&
+    !decimating &&
+    (Boolean(photoRegenSeed) ||
+      Boolean(imageFile) ||
+      Boolean(regenerateQueueSource?.sourceFile) ||
+      Boolean(regenerateQueueSource?.sourcePath));
 
   useEffect(() => {
     if (!open) return;
@@ -311,6 +331,9 @@ export function ImportModelModal({
     setChecklistCoverFile(null);
     setShopUrl('');
     setShopPriceDollars('');
+    setPhotoRegenSeed(null);
+    setPhotoPrepKey(0);
+    setRegenSourceLoading(false);
   };
 
   const handleDownloadDecimated = () => {
@@ -341,6 +364,42 @@ export function ImportModelModal({
     setGenerateError(null);
   };
 
+  const handleGenerateAgain = async () => {
+    if (busy || regenSourceLoading || !canRegeneratePhoto) return;
+
+    let src = imageFile ?? photoRegenSeed;
+    if (!src && regenerateQueueSource) {
+      setRegenSourceLoading(true);
+      try {
+        src = await resolveGenerationSourceImage(regenerateQueueSource);
+      } catch {
+        src = null;
+      } finally {
+        setRegenSourceLoading(false);
+      }
+    }
+    if (!src) {
+      setFormError('Could not load the original photo. Try picking the image again under From a photo.');
+      return;
+    }
+
+    generateAbortRef.current?.abort();
+    generateAbortRef.current = null;
+    activeJobIdRef.current = null;
+    setFile(null);
+    setDecimatedFile(null);
+    setDecimating(false);
+    setDecimationError(null);
+    setDecimationInfo(null);
+    setPreparedFile(null);
+    setGenerateError(null);
+    setFormError(null);
+    setPhotoRegenSeed(src);
+    setImageFile(src);
+    setPhotoPrepKey((k) => k + 1);
+    setTab('generate');
+  };
+
   const handleGenerate = async () => {
     if (generating) return;
 
@@ -350,6 +409,8 @@ export function ImportModelModal({
       setGenerateError('Crop and confirm the image first.');
       return;
     }
+
+    if (imageFile) setPhotoRegenSeed(imageFile);
 
     generateAbortRef.current?.abort();
     const abortController = new AbortController();
@@ -650,6 +711,7 @@ export function ImportModelModal({
               <>
                 {!generating ? (
                   <PhotoSubjectPrep
+                    key={photoPrepKey}
                     imageFile={imageFile}
                     disabled={busy}
                     onPreparedChange={setPreparedFile}
@@ -857,6 +919,9 @@ export function ImportModelModal({
             {file?.name === 'generated.glb' && decimatedFile && !decimating ? (
               <p className="import-modal-generate-hint">
                 Model ready — set dimensions below, then add to library.
+                {canRegeneratePhoto
+                  ? ' Use Generate again to adjust the photo and re-run 3D generation.'
+                  : null}
               </p>
             ) : null}
 
@@ -1090,6 +1155,17 @@ export function ImportModelModal({
             <div className="import-modal-actions">
               {tabFooter(
                 <>
+                  {canRegeneratePhoto ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void handleGenerateAgain()}
+                    >
+                      {regenSourceLoading ? 'Loading…' : 'Generate again'}
+                    </Button>
+                  ) : null}
                   {canPlaceInRoom && onPlaceInRoom ? (
                     <Button
                       type="button"

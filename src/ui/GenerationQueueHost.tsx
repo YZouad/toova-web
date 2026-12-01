@@ -75,6 +75,11 @@ export function GenerationQueueHost() {
           initialGlbFile={reviewFile}
           priorJobId={reviewItem.jobId}
           originRoomId={reviewItem.originRoomId ?? null}
+          regenerateQueueSource={{
+            sourceFile: reviewItem.sourceFile,
+            sourcePath: reviewItem.sourcePath,
+            label: reviewItem.label,
+          }}
           onClose={() => setReviewItem(null)}
           onAdded={() => {
             void dismissGenerationQueueItem(reviewItem.jobId);
