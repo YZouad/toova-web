@@ -340,6 +340,27 @@ export async function cancelQueuedGeneration(jobId: string): Promise<void> {
   userCancelled.delete(jobId);
 }
 
+/** Change FIFO order among jobs still waiting (status `queued` only). */
+export function moveQueuedGeneration(jobId: string, direction: 'up' | 'down'): boolean {
+  const idx = items.findIndex((item) => item.jobId === jobId);
+  if (idx < 0) return false;
+  if (items[idx].status !== 'queued') return false;
+
+  const step = direction === 'up' ? -1 : 1;
+  let other = idx + step;
+  while (other >= 0 && other < items.length) {
+    if (items[other].status === 'queued') {
+      const next = [...items];
+      [next[idx], next[other]] = [next[other], next[idx]];
+      items = next;
+      emit();
+      return true;
+    }
+    other += step;
+  }
+  return false;
+}
+
 export async function placeGenerationQueueItem(item: GenerationQueueItem): Promise<string | null> {
   if (!canPlaceGenerationInRoom(item) || !item.glbFile) return null;
   const id = await placeQueuedGlbInRoom(item.glbFile, item.label);

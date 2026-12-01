@@ -6,13 +6,11 @@ import {
   dismissGenerationQueueItem,
   getGenerationQueueSnapshot,
   getPendingGenerationReview,
-  placeGenerationQueueItem,
   recoverGenerationQueue,
   subscribeGenerationQueue,
   subscribePendingGenerationReview,
   type GenerationQueueItem,
 } from '../lib/generationQueue';
-import { canPlaceGenerationInRoom } from '../lib/generationQueuePlacement';
 import { ImportModelModal } from './ImportModelModal';
 import { GenerationQueueDrawer } from './GenerationQueueDrawer';
 
@@ -77,11 +75,6 @@ export function GenerationQueueHost() {
           initialGlbFile={reviewFile}
           priorJobId={reviewItem.jobId}
           originRoomId={reviewItem.originRoomId ?? null}
-          canPlaceInRoom={canPlaceGenerationInRoom(reviewItem)}
-          onPlaceInRoom={async () => {
-            const id = await placeGenerationQueueItem(reviewItem);
-            if (id) setReviewItem(null);
-          }}
           onClose={() => setReviewItem(null)}
           onAdded={() => {
             void dismissGenerationQueueItem(reviewItem.jobId);

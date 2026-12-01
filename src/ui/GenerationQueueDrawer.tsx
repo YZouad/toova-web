@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import {
   cancelQueuedGeneration,
   dismissGenerationQueueItem,
-  placeGenerationQueueItem,
+  moveQueuedGeneration,
   processGenerationQueue,
   type GenerationQueueItem,
   type GenerationQueueSnapshot,
 } from '../lib/generationQueue';
-import { canPlaceGenerationInRoom } from '../lib/generationQueuePlacement';
 import { Button } from './kit/Button';
 import { Spinner } from './kit/Spinner';
 import { GenerationQueueThumb } from './GenerationQueueThumb';
@@ -28,9 +27,13 @@ function statusLabel(item: GenerationQueueItem): string {
 type RowProps = {
   item: GenerationQueueItem;
   onSave?: (item: GenerationQueueItem) => void;
+  queuedSubset: GenerationQueueItem[];
 };
 
-function QueueRow({ item, onSave }: RowProps) {
+function QueueRow({ item, onSave, queuedSubset }: RowProps) {
+  const queuedIndex = item.status === 'queued' ? queuedSubset.findIndex((q) => q.jobId === item.jobId) : -1;
+  const canMoveUp = queuedIndex > 0;
+  const canMoveDown = queuedIndex >= 0 && queuedIndex < queuedSubset.length - 1;
   const title = truncateLabel(item.label);
   const detail =
     item.statusMessage ||
@@ -48,32 +51,45 @@ function QueueRow({ item, onSave }: RowProps) {
       </div>
       {item.status === 'processing' ? <Spinner size={16} inline /> : null}
       {item.status === 'queued' ? (
-        <Button size="sm" variant="outline" onClick={() => void cancelQueuedGeneration(item.jobId)}>
-          Cancel
-        </Button>
+        <>
+          <div className="generation-queue-card__reorder">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!canMoveUp}
+              aria-label="Move up in queue"
+              onClick={() => moveQueuedGeneration(item.jobId, 'up')}
+            >
+              ↑
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!canMoveDown}
+              aria-label="Move down in queue"
+              onClick={() => moveQueuedGeneration(item.jobId, 'down')}
+            >
+              ↓
+            </Button>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => void cancelQueuedGeneration(item.jobId)}>
+            Cancel
+          </Button>
+        </>
       ) : null}
       {item.status === 'ready' && item.glbFile ? (
         <>
-          {canPlaceGenerationInRoom(item) ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void placeGenerationQueueItem(item)}
-            >
-              Place in room
-            </Button>
-          ) : null}
           <Button size="sm" onClick={() => onSave?.(item)}>
             Save
           </Button>
           <Button size="sm" variant="outline" onClick={() => void dismissGenerationQueueItem(item.jobId)}>
-            Dismiss
+            Cancel
           </Button>
         </>
       ) : null}
       {item.status === 'failed' ? (
         <Button size="sm" variant="outline" onClick={() => void dismissGenerationQueueItem(item.jobId)}>
-          Dismiss
+          Cancel
         </Button>
       ) : null}
     </div>
@@ -89,6 +105,7 @@ export function GenerationQueueDrawer({ snapshot, onSaveReady }: DrawerProps) {
   const [expanded, setExpanded] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
 
+  const queuedOnly = snapshot.items.filter((item) => item.status === 'queued');
   const queued = snapshot.items.filter((item) => item.status === 'queued' || item.status === 'processing');
   const ready = snapshot.items.filter((item) => item.status === 'ready' && item.glbFile);
   const failed = snapshot.items.filter((item) => item.status === 'failed');
@@ -157,7 +174,7 @@ export function GenerationQueueDrawer({ snapshot, onSaveReady }: DrawerProps) {
           </div>
           <div className="generation-queue-panel__scroll">
             {queued.map((item) => (
-              <QueueRow key={item.jobId} item={item} onSave={onSaveReady} />
+              <QueueRow key={item.jobId} item={item} onSave={onSaveReady} queuedSubset={queuedOnly} />
             ))}
             {showProcessQueue ? (
               <div className="generation-queue-card generation-queue-card--row">
@@ -171,10 +188,10 @@ export function GenerationQueueDrawer({ snapshot, onSaveReady }: DrawerProps) {
               </div>
             ) : null}
             {ready.map((item) => (
-              <QueueRow key={item.jobId} item={item} onSave={onSaveReady} />
+              <QueueRow key={item.jobId} item={item} onSave={onSaveReady} queuedSubset={queuedOnly} />
             ))}
             {failed.map((item) => (
-              <QueueRow key={item.jobId} item={item} onSave={onSaveReady} />
+              <QueueRow key={item.jobId} item={item} onSave={onSaveReady} queuedSubset={queuedOnly} />
             ))}
           </div>
         </div>

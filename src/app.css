@@ -13322,12 +13322,16 @@ a.product-drawer-media--link:hover img {
 
 .generation-queue-host {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  right: max(18px, env(safe-area-inset-right, 0px));
   left: auto;
+  bottom: max(18px, env(safe-area-inset-bottom, 0px));
   z-index: 120;
   pointer-events: none;
   max-width: min(420px, calc(100vw - 24px));
+}
+body[data-generation-queue-anchor='left'] .generation-queue-host {
+  left: max(18px, env(safe-area-inset-left, 0px));
+  right: auto;
 }
 .generation-queue-host--expanded {
   pointer-events: auto;
@@ -13402,6 +13406,17 @@ a.product-drawer-media--link:hover img {
 }
 .generation-queue-card--row {
   flex-wrap: wrap;
+}
+.generation-queue-card__reorder {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  flex: none;
+}
+.generation-queue-card__reorder .kit-btn--sm {
+  padding: 4px 8px;
+  min-width: 0;
+  line-height: 1;
 }
 .generation-queue-card__copy {
   flex: 1;
