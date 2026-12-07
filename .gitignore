@@ -23,3 +23,7 @@ blob-report/
 front_page_redesign/
 
 /Claude outputs
+
+# Floorplan ingest fixtures (third-party plans) and eval overlays
+fixtures/floorplans/
+fixtures/floorplans-out/
