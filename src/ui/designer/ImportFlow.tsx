@@ -15,6 +15,7 @@ import {
   parsePriceDollarsToCents,
 } from '../../lib/shoppingCatalogAdmin';
 import { parseImportedShopDetails } from '../../lib/localRoomChecklist';
+import { detachGenerationWaiter } from '../../lib/generationQueue';
 import { TrellisInsufficientCreditsError } from '../../lib/trellisAuth';
 import { TRELLIS_GENERATE_URL, TRELLIS_STARTING_STATUS, trellisUsesRemoteUrl } from '../../lib/trellisApi';
 import { fetchThrixelConnectionStatus } from '../../lib/thrixelApi';
@@ -56,6 +57,8 @@ export interface ImportFlowProps {
   compact?: boolean;
   onComplete?: (model: CatalogModel, meta?: { fromThrixel: boolean; thrixelLinkFailed?: boolean }) => void;
   onInsufficientCredits?: () => void;
+  /** Designer workspace id when enqueueing photo→3D jobs. */
+  originRoomId?: string | null;
 }
 
 export type ImportCompleteMeta = NonNullable<ImportFlowProps['onComplete']> extends (
@@ -133,6 +136,7 @@ export function ImportFlow({
   compact = false,
   onComplete,
   onInsufficientCredits,
+  originRoomId = null,
 }: ImportFlowProps) {
   const { user, profile } = useAuth();
   const userId = user?.id ?? null;
@@ -154,6 +158,11 @@ export function ImportFlow({
   const [elapsedSec, setElapsedSec] = useState(0);
   const generateAbortRef = useRef<AbortController | null>(null);
   const activeJobIdRef = useRef<string | null>(null);
+  const [lastGenerateRoute, setLastGenerateRoute] = useState<'photo' | 'thrixel' | null>(null);
+  const [photoRegenSeed, setPhotoRegenSeed] = useState<File | null>(null);
+  const [thrixelRegenSeed, setThrixelRegenSeed] = useState<File | null>(null);
+  const [photoPrepKey, setPhotoPrepKey] = useState(0);
+  const [thrixelPrepKey, setThrixelPrepKey] = useState(0);
   const [thrixelSubmissionId, setThrixelSubmissionId] = useState<string | null>(null);
   const [thrixelStage, setThrixelStage] = useState<ThrixelCatalogStage>('architect');
   const thrixelCredits = useThrixelCredits(
@@ -253,6 +262,11 @@ export function ImportFlow({
     setChecklistCoverFile(null);
     setShopUrl('');
     setShopPriceDollars('');
+    setLastGenerateRoute(null);
+    setPhotoRegenSeed(null);
+    setThrixelRegenSeed(null);
+    setPhotoPrepKey(0);
+    setThrixelPrepKey(0);
   };
 
   useEffect(() => {
@@ -392,6 +406,18 @@ export function ImportFlow({
     onClose();
   };
 
+  const releasePhotoGenerationToQueue = (jobId: string) => {
+    generateAbortRef.current = null;
+    detachGenerationWaiter(jobId);
+    setGenerating(false);
+    setGeneratePhase('idle');
+    setGenerateStatus(null);
+    setElapsedSec(0);
+    setPreparedFile(null);
+    setImageFile(null);
+    setGenerateError(null);
+  };
+
   const pickRoute = (id: Exclude<ImportRoute, null>) => {
     onRoute(id);
     setFormError(null);
@@ -407,6 +433,7 @@ export function ImportFlow({
   const handleGenerate = async () => {
     if (!userId || !preparedFile || generating) return;
     setGenerateError(null);
+    if (imageFile) setPhotoRegenSeed(imageFile);
     generateAbortRef.current?.abort();
     const abort = new AbortController();
     generateAbortRef.current = abort;
@@ -423,8 +450,13 @@ export function ImportFlow({
           setGenerateStatus(message);
           if (message.toLowerCase().includes('download')) setGeneratePhase('downloading');
         },
+        (createdJobId) => {
+          releasePhotoGenerationToQueue(createdJobId);
+        },
+        originRoomId,
       );
       activeJobIdRef.current = jobId;
+      setLastGenerateRoute('photo');
       setFile(glbFile);
       onRoute('upload');
     } catch (err) {
@@ -456,6 +488,7 @@ export function ImportFlow({
       return;
     }
     setGenerateError(null);
+    if (thrixelImageFile) setThrixelRegenSeed(thrixelImageFile);
     generateAbortRef.current?.abort();
     const abort = new AbortController();
     generateAbortRef.current = abort;
@@ -480,6 +513,7 @@ export function ImportFlow({
       setThrixelSubmissionId(submissionId ?? null);
       setThrixelStage('architect');
       void thrixelCredits.refresh();
+      setLastGenerateRoute('thrixel');
       setFile(glbFile);
       onRoute('upload');
     } catch (err) {
@@ -620,6 +654,53 @@ export function ImportFlow({
   const showRoutePicker = compact && route == null;
   const activeRoute = route ?? 'upload';
   const checklistLeafOptions = adminLeafCategories(checklistCategories);
+
+  const isGeneratedGlb = (file?.name?.toLowerCase() ?? '') === 'generated.glb';
+  const canRegenerateGenerateAgain =
+    activeRoute === 'upload' &&
+    isGeneratedGlb &&
+    fileReady &&
+    lastGenerateRoute === 'photo' &&
+    Boolean(photoRegenSeed || imageFile);
+  const canRegenerateThrixelAgain =
+    activeRoute === 'upload' &&
+    isGeneratedGlb &&
+    fileReady &&
+    lastGenerateRoute === 'thrixel';
+  const showGenerateAgain = canRegenerateGenerateAgain || canRegenerateThrixelAgain;
+
+  const handleGenerateAgain = () => {
+    if (busy) return;
+    generateAbortRef.current?.abort();
+    generateAbortRef.current = null;
+    activeJobIdRef.current = null;
+    setFile(null);
+    setUploadFile(null);
+    setDecimating(false);
+    setDecimationError(null);
+    setGenerateError(null);
+    setFormError(null);
+
+    if (lastGenerateRoute === 'thrixel') {
+      setThrixelSubmissionId(null);
+      setThrixelStage('architect');
+      setThrixelPreparedFile(null);
+      if (thrixelRegenSeed) {
+        setThrixelImageFile(thrixelRegenSeed);
+        setThrixelPrepKey((k) => k + 1);
+      }
+      onRoute('thrixel');
+      return;
+    }
+
+    const src = imageFile ?? photoRegenSeed;
+    if (!src) return;
+    setPreparedFile(null);
+    setPhotoRegenSeed(src);
+    setImageFile(src);
+    setPhotoPrepKey((k) => k + 1);
+    onRoute('photo');
+  };
 
   const assetReady =
     activeRoute === 'upload'
@@ -1225,6 +1306,7 @@ export function ImportFlow({
     <div className="dg-import-form">
       {imageFile ? (
         <PhotoSubjectPrep
+          key={photoPrepKey}
           imageFile={imageFile}
           disabled={busy}
           onPreparedChange={setPreparedFile}
@@ -1318,6 +1400,7 @@ export function ImportFlow({
 
       {thrixelImageFile ? (
         <PhotoSubjectPrep
+          key={thrixelPrepKey}
           imageFile={thrixelImageFile}
           disabled={busy}
           onPreparedChange={setThrixelPreparedFile}
@@ -1630,6 +1713,16 @@ export function ImportFlow({
               <button type="button" className="dg-footer-btn" disabled={busy} onClick={handleClose}>
                 Cancel
               </button>
+              {showGenerateAgain ? (
+                <button
+                  type="button"
+                  className="dg-footer-btn"
+                  disabled={busy}
+                  onClick={handleGenerateAgain}
+                >
+                  Generate again
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="dg-footer-btn is-primary"
